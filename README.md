@@ -143,6 +143,7 @@ src/
     fonts/            # IBM Plex Mono subsets (next/font/local) + licence
     api/
       chat/           # Chat endpoint + session read (/api/chat/session/[sessionId])
+      cron/qdrant-keepalive/  # Daily Vercel cron that keeps the Qdrant cluster awake
       feedback/       # Message feedback endpoint
       llm/status/     # Provider availability status
     robots.ts         # robots.txt
@@ -286,6 +287,7 @@ Copy `.env.example` to `.env`, then fill in the keys.
 | `DATABASE_URL` | no | Neon PostgreSQL connection string (chat persistence) |
 | `QDRANT_URL` | no | Qdrant instance URL (RAG vector store) |
 | `QDRANT_API_KEY` | no | Qdrant key (required for Qdrant Cloud) |
+| `CRON_SECRET` | production | Shared secret Vercel sends as `Authorization: Bearer …` to the cron route. Without it, `/api/cron/qdrant-keepalive` rejects every call and the cluster can be suspended again. Set it in Vercel only. |
 | `GITHUB_TOKEN` | no | GitHub personal access token used by `npm run rag:index`. Only lifts the anonymous rate limit (60 → 5000 req/h); public data is readable without it. |
 | `UPSTASH_REDIS_REST_URL` | no | Upstash Redis REST URL, enables rate limiting ([console.upstash.com](https://console.upstash.com)) |
 | `UPSTASH_REDIS_REST_TOKEN` | no | Upstash Redis REST token |
@@ -445,14 +447,13 @@ The HTML coverage report is also generated in `./coverage/index.html` after
 
 Continuous integration and Vercel deployments are split by event across three
 GitHub Actions workflows (one workflow per trigger, to avoid "skipped" checks on
-PRs), plus one scheduled maintenance workflow:
+PRs):
 
 | Workflow | Trigger | Role |
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | **pull request** to `main` or `develop` | Lint + tests, then Vercel **preview** deployment |
 | [`deploy-develop.yml`](.github/workflows/deploy-develop.yml) | **push** to `develop` | Lint + tests, then **preview** deployment aliased to the branch domain `damienpasulj-dev.vercel.app` |
 | [`deploy-production.yml`](.github/workflows/deploy-production.yml) | **push** to `main` | Lint + tests, then **production** deployment (`vercel deploy --prod`) |
-| [`qdrant-keepalive.yml`](.github/workflows/qdrant-keepalive.yml) | **schedule** (every 3 days) + manual | Pings the Qdrant free-tier cluster to prevent idle suspension, and checks that the RAG collection responds and isn't empty |
 
 In every deployment workflow, the deploy job (`needs: test`) runs **only if lint
 and tests pass**; the job fails if coverage drops below the **95%** threshold. The
@@ -471,5 +472,22 @@ branch, **open the pull request as a draft** from the first commit: `pull_reques
 re-fires on every push, so `ci.yml` covers the whole life of the branch.
 
 Required secrets (_Settings → Secrets and variables → Actions_): `VERCEL_TOKEN`,
-`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` for deployments, plus `QDRANT_URL` and
-`QDRANT_API_KEY` for the keep-alive workflow.
+`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` for deployments.
+
+### Qdrant keep-alive (Vercel cron)
+
+Qdrant Cloud suspends a free cluster that receives no requests, then deletes it
+three weeks later with its data. Chat traffic alone was not enough: the cluster
+was suspended on 26 October and again on 18 November 2026.
+
+[`vercel.json`](vercel.json) schedules `GET /api/cron/qdrant-keepalive` every day
+at 06:00 UTC, the most frequent schedule the Hobby plan allows. The route counts
+the points of the RAG collection and returns `{ points }`, or `502` when Qdrant
+does not answer, which shows up in the cron logs on Vercel.
+
+Vercel runs crons on **production deployments only**, so the schedule starts once
+the change reaches `main`. It needs `CRON_SECRET` in the Vercel project's
+environment variables (Production); the route answers `401` to any call without
+it. A scheduled Vercel cron does not depend on repository activity, unlike a
+GitHub scheduled workflow, which GitHub disables after 60 days without a commit
+on a public repository.

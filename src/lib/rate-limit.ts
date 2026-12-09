@@ -23,8 +23,9 @@ let redis: Redis | null | undefined
  * Récupère le client Redis Upstash, ou `null` si les variables d'environnement
  * ne sont pas configurées (dev local, mode mock, CI). Permet une dégradation
  * gracieuse : sans Upstash, le rate limiting est simplement désactivé.
+ * Exporté pour le cron keepalive, qui garde la base active.
  */
-function getRedis(): Redis | null {
+export function getRedis(): Redis | null {
   if (redis !== undefined) return redis
 
   const url = process.env.UPSTASH_REDIS_REST_URL

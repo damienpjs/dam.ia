@@ -22,7 +22,7 @@ vi.mock("@upstash/ratelimit", () => ({
   }),
 }))
 
-import { checkRateLimit, getClientIp, resetRateLimiters } from "@/lib/rate-limit"
+import { checkRateLimit, getClientIp, getRedis, resetRateLimiters } from "@/lib/rate-limit"
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -50,6 +50,35 @@ describe("getClientIp", () => {
 
   it("retourne 'anonymous' sans en-tête d'IP", () => {
     expect(getClientIp(requestWith({}))).toBe("anonymous")
+  })
+})
+
+describe("getRedis", () => {
+  it("retourne null quand Upstash n'est pas configuré", () => {
+    delete process.env.UPSTASH_REDIS_REST_URL
+    delete process.env.UPSTASH_REDIS_REST_TOKEN
+
+    expect(getRedis()).toBeNull()
+    expect(RedisMock).not.toHaveBeenCalled()
+  })
+
+  it("construit le client avec l'URL et le jeton Upstash", () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token"
+
+    expect(getRedis()).toBeInstanceOf(RedisMock)
+    expect(RedisMock).toHaveBeenCalledWith({ url: "https://example.upstash.io", token: "token" })
+  })
+
+  it("partage le client avec le rate limiting", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token"
+    mockLimit.mockResolvedValue({ success: true, remaining: 1, reset: 0 })
+
+    await checkRateLimit("1.2.3.4", "chat")
+    getRedis()
+
+    expect(RedisMock).toHaveBeenCalledTimes(1)
   })
 })
 

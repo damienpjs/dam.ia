@@ -143,7 +143,7 @@ src/
     fonts/            # IBM Plex Mono subsets (next/font/local) + licence
     api/
       chat/           # Chat endpoint + session read (/api/chat/session/[sessionId])
-      cron/qdrant-keepalive/  # Daily Vercel cron that keeps the Qdrant cluster awake
+      cron/keepalive/ # Daily Vercel cron that keeps Qdrant and Upstash Redis awake
       feedback/       # Message feedback endpoint
       llm/status/     # Provider availability status
     robots.ts         # robots.txt
@@ -287,7 +287,7 @@ Copy `.env.example` to `.env`, then fill in the keys.
 | `DATABASE_URL` | no | Neon PostgreSQL connection string (chat persistence) |
 | `QDRANT_URL` | no | Qdrant instance URL (RAG vector store) |
 | `QDRANT_API_KEY` | no | Qdrant key (required for Qdrant Cloud) |
-| `CRON_SECRET` | production | Shared secret Vercel sends as `Authorization: Bearer …` to the cron route. Without it, `/api/cron/qdrant-keepalive` rejects every call and the cluster can be suspended again. Set it in Vercel only. |
+| `CRON_SECRET` | production | Shared secret Vercel sends as `Authorization: Bearer …` to the cron route. Without it, `/api/cron/keepalive` rejects every call and Qdrant and Upstash can put the databases aside again. Set it in Vercel only. |
 | `GITHUB_TOKEN` | no | GitHub personal access token used by `npm run rag:index`. Only lifts the anonymous rate limit (60 → 5000 req/h); public data is readable without it. |
 | `UPSTASH_REDIS_REST_URL` | no | Upstash Redis REST URL, enables rate limiting ([console.upstash.com](https://console.upstash.com)) |
 | `UPSTASH_REDIS_REST_TOKEN` | no | Upstash Redis REST token |
@@ -474,16 +474,25 @@ re-fires on every push, so `ci.yml` covers the whole life of the branch.
 Required secrets (_Settings → Secrets and variables → Actions_): `VERCEL_TOKEN`,
 `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` for deployments.
 
-### Qdrant keep-alive (Vercel cron)
+### Free tier keep-alive (Vercel cron)
 
-Qdrant Cloud suspends a free cluster that receives no requests, then deletes it
-three weeks later with its data. Chat traffic alone was not enough: the cluster
-was suspended on 26 October and again on 18 November 2026.
+Two free tiers put an idle database aside, and chat traffic alone was not enough
+to prevent it:
 
-[`vercel.json`](vercel.json) schedules `GET /api/cron/qdrant-keepalive` every day
-at 06:00 UTC, the most frequent schedule the Hobby plan allows. The route counts
-the points of the RAG collection and returns `{ points }`, or `502` when Qdrant
-does not answer, which shows up in the cron logs on Vercel.
+- Qdrant Cloud suspends a cluster that receives no requests, then deletes it
+  three weeks later with its data. The cluster was suspended on 26 October and
+  again on 18 November 2026.
+- Upstash archives a Redis database without traffic (the rate limiting store).
+  The first notice arrived on 5 December 2026.
+
+[`vercel.json`](vercel.json) schedules `GET /api/cron/keepalive` every day at
+06:00 UTC, the most frequent schedule the Hobby plan allows. The route wakes both
+services in parallel: it counts the points of the RAG collection and sends a
+Redis `PING`, then returns `{ qdrant: { points }, redis: { reply } }`. One service
+failing does not stop the other from being woken. The route answers `502` when
+either does not respond, which shows up in the cron logs on Vercel. Without the
+`UPSTASH_*` variables, Redis is reported as `skipped` and the route still
+answers `200`.
 
 Vercel runs crons on **production deployments only**, so the schedule starts once
 the change reaches `main`. It needs `CRON_SECRET` in the Vercel project's

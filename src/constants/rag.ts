@@ -9,6 +9,16 @@ export const COLLECTION_NAME = "damia_content"
 
 export const DEFAULT_TOP_K = 7
 
+// Délai maximal d'une requête Qdrant pendant une conversation. La recherche
+// s'intercale avant le premier token : au-delà, la route de chat répond sans
+// contexte RAG plutôt que de faire attendre le visiteur. Le client attend 300 s
+// par défaut, bien plus longtemps que la fonction Vercel elle-même.
+export const QDRANT_TIMEOUT_MS = 3_000
+
+// L'indexation envoie des lots de 100 vecteurs de 3072 dimensions, soit plusieurs
+// mégaoctets par requête : le délai d'une conversation les couperait.
+export const QDRANT_INDEXING_TIMEOUT_MS = 60_000
+
 // Score de similarité cosinus minimal pour qu'un chunk soit injecté dans le prompt.
 // Sans seuil, la recherche remontait TOUJOURS ses 7 meilleurs résultats, même à 20 %
 // de pertinence : sur une question hors-sujet, le LLM recevait du bruit présenté

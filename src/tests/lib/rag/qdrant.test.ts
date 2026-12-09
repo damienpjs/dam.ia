@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { COLLECTION_NAME, DEFAULT_TOP_K, MIN_RELEVANCE_SCORE } from "@/lib/rag/qdrant"
+import { QDRANT_INDEXING_TIMEOUT_MS, QDRANT_TIMEOUT_MS } from "@/constants/rag"
 
 describe("Qdrant constants", () => {
   it("doit avoir le bon nom de collection", () => {
@@ -20,6 +21,45 @@ describe("createQdrantClient", () => {
   beforeEach(() => {
     vi.resetModules()
     vi.unstubAllEnvs()
+  })
+
+  afterEach(() => {
+    vi.doUnmock("@qdrant/js-client-rest")
+  })
+
+  async function importWithMockedClient() {
+    const QdrantClientMock = vi.fn()
+    vi.doMock("@qdrant/js-client-rest", () => ({ QdrantClient: QdrantClientMock }))
+    const { createQdrantClient } = await import("@/lib/rag/qdrant")
+    return { createQdrantClient, QdrantClientMock }
+  }
+
+  it("borne chaque requête au délai d'une conversation et coupe la vérification de version", async () => {
+    vi.stubEnv("QDRANT_URL", "https://cluster.example.io")
+    vi.stubEnv("QDRANT_API_KEY", "key")
+    const { createQdrantClient, QdrantClientMock } = await importWithMockedClient()
+
+    createQdrantClient()
+
+    expect(QdrantClientMock).toHaveBeenCalledWith({
+      url: "https://cluster.example.io",
+      apiKey: "key",
+      timeout: QDRANT_TIMEOUT_MS,
+      checkCompatibility: false,
+    })
+  })
+
+  it("accepte un délai plus long pour l'indexation", async () => {
+    vi.stubEnv("QDRANT_URL", "https://cluster.example.io")
+    const { createQdrantClient, QdrantClientMock } = await importWithMockedClient()
+
+    createQdrantClient(QDRANT_INDEXING_TIMEOUT_MS)
+
+    expect(QdrantClientMock).toHaveBeenCalledWith(expect.objectContaining({ timeout: QDRANT_INDEXING_TIMEOUT_MS }))
+  })
+
+  it("garde un délai de conversation plus court que celui de l'indexation", () => {
+    expect(QDRANT_TIMEOUT_MS).toBeLessThan(QDRANT_INDEXING_TIMEOUT_MS)
   })
 
   it("doit throw si QDRANT_URL n'est pas définie", async () => {

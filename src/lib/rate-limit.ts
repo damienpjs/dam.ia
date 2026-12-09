@@ -81,15 +81,30 @@ export function getClientIp(request: NextRequest): string {
 
 /**
  * Applique le rate limiting pour un identifiant (IP) et un type de route.
- * Si Upstash n'est pas configuré, autorise systématiquement la requête.
+ * Si Upstash n'est pas configuré, ou s'il échoue, autorise la requête.
+ *
+ * Le rate limiting protège le chat, il ne doit pas pouvoir l'éteindre : sans ce
+ * repli, une base archivée, un jeton révoqué ou une panne Upstash renverraient
+ * un 500 sur chaque POST du chat et du feedback. `@upstash/ratelimit` ne laisse
+ * passer d'elle-même qu'en cas de timeout, pas d'erreur. Pendant la panne, les
+ * routes ne sont plus limitées : c'est le prix accepté.
  */
 export async function checkRateLimit(identifier: string, kind: TRateLimitKind): Promise<IRateLimitResult> {
-  const limiter = getLimiter(kind)
+  try {
+    const limiter = getLimiter(kind)
 
-  if (!limiter) {
-    return { success: true, remaining: Infinity, reset: 0 }
+    if (!limiter) {
+      return allowUnlimited()
+    }
+
+    const { success, remaining, reset } = await limiter.limit(identifier)
+    return { success, remaining, reset }
+  } catch (error) {
+    console.error("[rate-limit] Upstash Redis injoignable, requête autorisée sans limite:", error instanceof Error ? error.message : error)
+    return allowUnlimited()
   }
+}
 
-  const { success, remaining, reset } = await limiter.limit(identifier)
-  return { success, remaining, reset }
+function allowUnlimited(): IRateLimitResult {
+  return { success: true, remaining: Infinity, reset: 0 }
 }

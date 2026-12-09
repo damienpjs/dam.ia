@@ -128,6 +128,47 @@ describe("checkRateLimit", () => {
     expect(RatelimitMock).toHaveBeenCalledTimes(1)
   })
 
+  it("autorise la requête quand Upstash renvoie une erreur", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token"
+    mockLimit.mockRejectedValue(new Error("database is archived"))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const result = await checkRateLimit("1.2.3.4", "chat")
+
+    expect(result).toEqual({ success: true, remaining: Infinity, reset: 0 })
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("[rate-limit]"), "database is archived")
+    consoleError.mockRestore()
+  })
+
+  it("autorise la requête quand Upstash rejette une valeur qui n'est pas une Error", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token"
+    mockLimit.mockRejectedValue("connection reset")
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const result = await checkRateLimit("1.2.3.4", "feedback")
+
+    expect(result.success).toBe(true)
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("[rate-limit]"), "connection reset")
+    consoleError.mockRestore()
+  })
+
+  it("autorise la requête quand le limiteur ne peut pas être construit", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token"
+    RatelimitMock.mockImplementationOnce(function () {
+      throw new Error("invalid configuration")
+    })
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const result = await checkRateLimit("1.2.3.4", "chat")
+
+    expect(result.success).toBe(true)
+    expect(mockLimit).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
   it("réutilise le client Redis entre des types de limites différents", async () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io"
     process.env.UPSTASH_REDIS_REST_TOKEN = "token"

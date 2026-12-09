@@ -237,6 +237,14 @@ Two safeguards address this:
   is instructed to ignore excerpts that do not match the question at hand rather
   than force them in.
 
+Retrieval never blocks the answer. Each Qdrant request made during a chat is
+capped at `QDRANT_TIMEOUT_MS` (3 s, `src/constants/rag.ts`): past that, or if the
+cluster is down, the route logs the error and answers without RAG context. The
+client's default timeout is 300 s, longer than the Vercel function itself.
+`npm run rag:index` uploads multi-megabyte batches and gets
+`QDRANT_INDEXING_TIMEOUT_MS` (60 s) instead. The client's version check is off:
+it cost one extra request per chat message, for a log warning.
+
 ## Languages (FR / EN)
 
 The whole interface is bilingual. A `FR / EN` toggle sits in the top-right corner
@@ -402,6 +410,10 @@ automated spam:
   [`src/constants/rate-limit.ts`](src/constants/rate-limit.ts) (15 req/min for
   chat, 30 req/min for feedback). Without the `UPSTASH_*` variables, rate
   limiting **degrades gracefully** and turns itself off (local dev, mock mode, CI).
+  The same happens when Upstash fails (outage, archived database, revoked
+  token): the error is logged and the request goes through, so a Redis outage
+  never takes the chat down. The trade-off is that both routes run unthrottled
+  until Redis answers again.
 - **Identifier validation**: `messageId` (feedback) and `sessionId` (session
   read) must be valid **UUIDs**, rejected with a `400` before any DB query
   ([`src/lib/validation.ts`](src/lib/validation.ts)).

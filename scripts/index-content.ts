@@ -5,6 +5,7 @@ import { createQdrantClient, resetCollection, indexChunks } from "../src/lib/rag
 import { scrapeWebSource, type IWebSource } from "../src/lib/rag/web-scraper"
 import { chunkGitHubProfile, type IGitHubSource } from "../src/lib/rag/github-loader"
 import type { IContentChunk } from "../src/lib/rag/types"
+import { QDRANT_INDEXING_TIMEOUT_MS } from "../src/constants/rag"
 import fs from "fs"
 import path from "path"
 
@@ -116,7 +117,7 @@ async function main() {
   // Reconstruction complète : on repart d'une collection vide pour qu'aucun point
   // d'une source retirée depuis la dernière exécution ne survive à l'indexation.
   console.log("📦 Indexation dans Qdrant...")
-  const client = createQdrantClient()
+  const client = createQdrantClient(QDRANT_INDEXING_TIMEOUT_MS)
   await resetCollection(client)
   await indexChunks(client, allChunks, embeddings)
   console.log(

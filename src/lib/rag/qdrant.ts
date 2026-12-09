@@ -1,14 +1,20 @@
 import { QdrantClient } from "@qdrant/js-client-rest"
 import { createHash } from "crypto"
 import type { IContentChunk, ISearchResult } from "./types"
-import { EMBEDDING_DIMENSION, COLLECTION_NAME, DEFAULT_TOP_K, MIN_RELEVANCE_SCORE } from "@/constants/rag"
+import { EMBEDDING_DIMENSION, COLLECTION_NAME, DEFAULT_TOP_K, MIN_RELEVANCE_SCORE, QDRANT_TIMEOUT_MS } from "@/constants/rag"
 
 export { COLLECTION_NAME, DEFAULT_TOP_K, MIN_RELEVANCE_SCORE }
 
 /**
  * Crée un client Qdrant configuré via les variables d'environnement.
+ *
+ * La vérification de compatibilité est coupée : active, chaque client lance un
+ * `GET /` pour comparer sa version à celle du serveur, soit une requête de plus
+ * par message de chat, pour un simple avertissement dans les logs.
+ *
+ * @param timeoutMs - Délai maximal par requête, court par défaut pour le chat
  */
-export function createQdrantClient(): QdrantClient {
+export function createQdrantClient(timeoutMs: number = QDRANT_TIMEOUT_MS): QdrantClient {
   const url = process.env.QDRANT_URL
   const apiKey = process.env.QDRANT_API_KEY
 
@@ -16,7 +22,7 @@ export function createQdrantClient(): QdrantClient {
     throw new Error("QDRANT_URL is not defined. Please set it in your .env.local file.")
   }
 
-  return new QdrantClient({ url, apiKey })
+  return new QdrantClient({ url, apiKey, timeout: timeoutMs, checkCompatibility: false })
 }
 
 /**
